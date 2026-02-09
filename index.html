@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formulario de Pagos</title>
+
+  <!-- Bootstrap 5 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free/css/all.min.css" rel="stylesheet" />
+
+  <!-- DataTables + Bootstrap 5 -->
+  <link href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css" rel="stylesheet" />
+
+  <!-- Flatpickr -->
+  <link href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" rel="stylesheet" />
+
+  <!-- SweetAlert2 -->
+  <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet" />
+
+  <style>
+    body { background-color: #f8f9fa; font-family: Arial, sans-serif; }
+    .container { background-color: #fff; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,.1); padding: 30px; }
+    .btn-full { width: 100%; padding: 12px; font-size: 16px; font-weight: bold; }
+    h2 { color: #0d6efd; font-weight: bold; }
+    .form-label { font-weight: bold; }
+    .form-control { border-radius: 8px; padding: 10px; }
+    .mb-3 { margin-bottom: 20px; }
+    .row-flex { display: flex; justify-content: space-between; gap: 20px; }
+    .form-container { flex: 1; min-width: 320px; }
+    .table-container { flex: 1; min-width: 320px; }
+    th, td { text-align: center; vertical-align: middle; }
+    .hint { font-size: 12px; color: #6c757d; }
+
+    /* Que el wrapper de DataTables no se vea raro */
+    div.dataTables_wrapper div.dataTables_filter input {
+      margin-left: .5em;
+      display: inline-block;
+      width: auto;
+    }
+    @media (max-width: 768px) {
+      .row-flex { flex-direction: column; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container mt-5">
+    <h2 class="text-center mb-4">Formulario de Pagos</h2>
+
+    <div class="row-flex">
+      <!-- Formulario -->
+      <div class="form-container">
+        <form id="formularioPagos" class="mt-4">
+          <!-- Campo oculto para modo edición -->
+          <input type="hidden" id="pagoId" value="" />
+
+          <div class="mb-3">
+            <label for="fechas" class="form-label">Días que va a pagar</label>
+            <input type="text" class="form-control" id="fechas" name="fechas" placeholder="Selecciona las fechas" readonly />
+            <div class="hint">Selecciona varias fechas. Se guardará como lista en Supabase.</div>
+          </div>
+
+          <div class="mb-3">
+            <label for="monto" class="form-label">Monto Pagado</label>
+            <input type="number" class="form-control" id="monto" name="monto" step="0.01" min="0.01" required />
+          </div>
+
+          <div class="mb-3">
+            <label for="comentario" class="form-label">Comentario</label>
+            <textarea class="form-control" id="comentario" name="comentario" rows="3" style="text-transform:capitalize;resize:none;" required></textarea>
+          </div>
+
+          <div class="mb-3">
+            <label for="archivo" class="form-label">Archivo (imagen)</label>
+            <input type="file" class="form-control" id="archivo" name="archivo" accept="image/*" />
+            <div class="hint">Recomendado: máximo 2MB. Tipos: JPG/PNG/WebP. (En editar: déjalo vacío si no cambiarás la imagen)</div>
+          </div>
+
+          <button id="btnEnviar" type="submit" class="btn btn-primary btn-full">
+            <span id="btnText">Enviar</span>
+          </button>
+
+          <button id="btnCancelarEdicion" type="button" class="btn btn-outline-secondary btn-full mt-2 d-none">
+            Cancelar edición
+          </button>
+        </form>
+      </div>
+
+      <!-- Tabla -->
+      <div class="table-container">
+        <h3 class="mb-3">Pagos Realizados</h3>
+
+        <table id="tablaPagos" class="table table-striped table-bordered table-hover w-100">
+          <thead>
+            <tr>
+              <th>Días que va a pagar</th>
+              <th>Monto Pagado</th>
+              <th>Comentario</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <h5 id="total" class="mt-2">Total Pagado: S/ 0.00</h5>
+      </div>
+    </div>
+  </div>
+
+  <!-- JS libs -->
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+  <!-- Bootstrap -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+  <!-- DataTables + Bootstrap 5 -->
+  <script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+  <script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
+
+  <!-- Flatpickr -->
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
+
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <!-- Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    // ✅ CONFIGURA AQUÍ (Supabase -> Project Settings -> API)
+    const SUPABASE_URL = "https://ymtxyoexvmrhiiuivufc.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_eSzSs3TzB1yoof1sbJpSzQ_DcBf73e9";
+
+    // ✅ TU BUCKET REAL
+    const BUCKET = "capturaPUB";
+
+    // Cliente
+    window._sbClient = window._sbClient || window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const sb = window._sbClient;
+
+    let tabla;
+    let fp; // flatpickr instance
+
+    function toast(icon, title) {
+      return Swal.fire({
+        toast: true,
+        position: "top-end",
+        icon,
+        title,
+        showConfirmButton: false,
+        timer: 2500,
+        timerProgressBar: true
+      });
+    }
+
+    function setLoading(isLoading) {
+      const btn = document.getElementById("btnEnviar");
+      const txt = document.getElementById("btnText");
+      if (btn) btn.disabled = isLoading;
+      if (txt) txt.textContent = isLoading ? "Guardando..." : (isEditMode() ? "Guardar cambios" : "Enviar");
+    }
+
+    function isEditMode() {
+      return !!document.getElementById("pagoId").value;
+    }
+
+    function parseFechasFlatpickr(value) {
+      return String(value || "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function formatMoney(n) {
+      const num = Number(n);
+      if (!Number.isFinite(num)) return "0.00";
+      return num.toFixed(2);
+    }
+
+    function randomId() {
+      return Math.random().toString(16).slice(2) + Date.now().toString(16);
+    }
+
+    async function subirImagen(file) {
+      const maxMB = 2;
+      if (file.size > maxMB * 1024 * 1024) {
+        throw new Error(`La imagen supera ${maxMB}MB. Reduce el tamaño.`);
+      }
+
+      const allowed = ["image/jpeg", "image/png", "image/webp"];
+      if (!allowed.includes(file.type)) {
+        throw new Error("Formato no permitido. Usa JPG, PNG o WebP.");
+      }
+
+      const safeName = file.name.replace(/[^\w.\-]/g, "_");
+      const path = `pagos/${randomId()}_${safeName}`;
+
+      const { data: up, error: upErr } = await sb
+        .storage
+        .from(BUCKET)
+        .upload(path, file, { upsert: false });
+
+      if (upErr) throw upErr;
+
+      const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(up.path);
+      const publicUrl = pub?.publicUrl || "";
+
+      return { path: up.path, publicUrl };
+    }
+
+    // Intento borrar archivo del bucket si la URL pertenece a tu proyecto/bucket
+    function extraerPathDesdePublicUrl(url) {
+      // Ejemplo publicUrl:
+      // https://xxxx.supabase.co/storage/v1/object/public/capturaPUB/pagos/archivo.jpg
+      try {
+        const u = new URL(url);
+        const parts = u.pathname.split("/object/public/");
+        if (parts.length < 2) return null;
+        const after = parts[1]; // capturaPUB/pagos/archivo.jpg
+        if (!after.startsWith(BUCKET + "/")) return null;
+        return after.substring((BUCKET + "/").length); // pagos/archivo.jpg
+      } catch {
+        return null;
+      }
+    }
+
+    async function borrarArchivoSiSePuede(ruta_archivo) {
+      const path = extraerPathDesdePublicUrl(ruta_archivo);
+      if (!path) return; // no es url pública del bucket (o no se puede parsear)
+      const { error } = await sb.storage.from(BUCKET).remove([path]);
+      if (error) {
+        // No lo hacemos fatal para no impedir eliminar el registro
+        console.warn("No se pudo borrar archivo del bucket:", error);
+      }
+    }
+
+    function accionesHTML(row) {
+      const verBtn = row.ruta_archivo
+        ? `<button class="btn btn-sm btn-outline-primary btn-ver" data-url="${encodeURIComponent(row.ruta_archivo)}">
+             <i class="fa-regular fa-eye"></i>
+           </button>`
+        : `<button class="btn btn-sm btn-outline-secondary" disabled title="Sin archivo">
+             <i class="fa-regular fa-eye-slash"></i>
+           </button>`;
+
+      const editarBtn =
+        `<button class="btn btn-sm btn-outline-warning btn-editar" data-id="${row.id}">
+           <i class="fa-regular fa-pen-to-square"></i>
+         </button>`;
+
+      const eliminarBtn =
+        `<button class="btn btn-sm btn-outline-danger btn-eliminar" data-id="${row.id}">
+           <i class="fa-regular fa-trash-can"></i>
+         </button>`;
+
+      return `
+        <div class="d-flex justify-content-center gap-2">
+          ${verBtn}
+          ${editarBtn}
+          ${eliminarBtn}
+        </div>
+      `;
+    }
+
+    async function cargarPagos() {
+      // ⚠️ Necesitas id para editar/eliminar
+      const { data, error } = await sb
+        .from("pagos")
+        .select("id,fechas,monto,comentario,ruta_archivo,created_at")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Error cargarPagos:", error);
+        Swal.fire("Error", "Error cargando pagos. Revisa consola.", "error");
+        return;
+      }
+
+      tabla.clear();
+      let total = 0;
+
+      (data || []).forEach(row => {
+        const fechas = Array.isArray(row.fechas)
+          ? row.fechas.join(", ")
+          : (row.fechas ? JSON.stringify(row.fechas) : "");
+
+        const monto = Number(row.monto) || 0;
+        total += monto;
+
+        tabla.row.add([
+          fechas,
+          `S/ ${formatMoney(monto)}`,
+          row.comentario || "",
+          accionesHTML(row)
+        ]);
+      });
+
+      tabla.draw(false);
+      $("#total").text(`Total Pagado: S/ ${formatMoney(total)}`);
+    }
+
+    async function obtenerPagoPorId(id) {
+      const { data, error } = await sb
+        .from("pagos")
+        .select("id,fechas,monto,comentario,ruta_archivo,created_at")
+        .eq("id", id)
+        .single();
+
+      if (error) throw error;
+      return data;
+    }
+
+    function entrarModoEdicion(pago) {
+      $("#pagoId").val(pago.id);
+
+      const fechasStr = Array.isArray(pago.fechas) ? pago.fechas.join(", ") : "";
+      // flatpickr espera fechas compatibles con su format; como guardas "d/m/Y"
+      // aquí las volvemos a setear por texto tal cual guardas.
+      // Si en BD guardas otro formato (YYYY-MM-DD), cámbialo y usa fp.setDate([...], true)
+      $("#fechas").val(fechasStr);
+
+      $("#monto").val(Number(pago.monto) || "");
+      $("#comentario").val(pago.comentario || "");
+
+      // En edición el archivo es opcional (solo si quieres reemplazarlo)
+      $("#archivo").prop("required", false);
+
+      $("#btnText").text("Guardar cambios");
+      $("#btnCancelarEdicion").removeClass("d-none");
+    }
+
+    function salirModoEdicion() {
+      $("#pagoId").val("");
+      $("#formularioPagos")[0].reset();
+      $("#fechas").val("");
+      $("#archivo").prop("required", true);
+      $("#btnText").text("Enviar");
+      $("#btnCancelarEdicion").addClass("d-none");
+    }
+
+    $(document).ready(function () {
+      // Flatpickr
+      fp = $("#fechas").flatpickr({
+        mode: "multiple",
+        dateFormat: "d/m/Y",
+        locale: "es"
+      });
+
+      // DataTable Bootstrap 5 + scroll vertical
+      tabla = $("#tablaPagos").DataTable({
+        scrollY: "360px",
+        scrollCollapse: true,
+        paging: true,
+        pageLength: 10,
+        lengthMenu: [5, 10, 25, 50],
+        ordering: true,
+        responsive: false, // con scrollY normalmente mejor false
+        language: {
+          sProcessing: "Procesando...",
+          sLengthMenu: "Mostrar _MENU_ registros",
+          sZeroRecords: "No se encontraron resultados",
+          sEmptyTable: "Ningún dato disponible en esta tabla",
+          sInfo: "Mostrando _START_ a _END_ de _TOTAL_",
+          sInfoEmpty: "Mostrando 0 a 0 de 0",
+          sInfoFiltered: "(filtrado de _MAX_)",
+          sSearch: "Buscar:",
+          oPaginate: { sFirst: "Primero", sPrevious: "Anterior", sNext: "Siguiente", sLast: "Último" }
+        },
+        columnDefs: [
+          { orderable: false, targets: 3 } // acciones sin ordenar
+        ]
+      });
+
+      // Cargar al iniciar
+      cargarPagos();
+
+      // Acciones (delegación)
+      $("#tablaPagos tbody")
+        .on("click", ".btn-ver", function () {
+          const url = decodeURIComponent($(this).data("url"));
+          // Abrir en nueva pestaña como antes
+          window.open(url, "_blank", "noopener");
+        })
+        .on("click", ".btn-editar", async function () {
+          const id = String($(this).data("id"));
+          try {
+            const pago = await obtenerPagoPorId(id);
+            entrarModoEdicion(pago);
+            toast("info", "Modo edición activado");
+            // llevar el foco arriba si quieres
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } catch (err) {
+            console.error(err);
+            Swal.fire("Error", "No se pudo cargar el registro para editar.", "error");
+          }
+        })
+        .on("click", ".btn-eliminar", async function () {
+          const id = String($(this).data("id"));
+
+          const res = await Swal.fire({
+            title: "¿Eliminar registro?",
+            text: "Esta acción no se puede deshacer.",
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonText: "Sí, eliminar",
+            cancelButtonText: "Cancelar",
+            confirmButtonColor: "#dc3545"
+          });
+
+          if (!res.isConfirmed) return;
+
+          try {
+            // obtener para intentar borrar archivo
+            const pago = await obtenerPagoPorId(id);
+
+            const { error } = await sb
+              .from("pagos")
+              .delete()
+              .eq("id", id);
+
+            if (error) throw error;
+
+            // (opcional) borrar archivo del bucket si se puede
+            if (pago?.ruta_archivo) {
+              await borrarArchivoSiSePuede(pago.ruta_archivo);
+            }
+
+            toast("success", "Registro eliminado");
+            await cargarPagos();
+
+            // si estabas editando ese id, salir
+            if (String($("#pagoId").val()) === id) salirModoEdicion();
+          } catch (err) {
+            console.error(err);
+            Swal.fire("Error", "No se pudo eliminar el registro.", "error");
+          }
+        });
+
+      // Cancelar edición
+      $("#btnCancelarEdicion").on("click", async function () {
+        salirModoEdicion();
+        toast("info", "Edición cancelada");
+      });
+
+      // Submit (insert / update)
+      $("#formularioPagos").on("submit", async function (e) {
+        e.preventDefault();
+        setLoading(true);
+
+        try {
+          const fechasTxt = $("#fechas").val();
+          const fechasArr = parseFechasFlatpickr(fechasTxt);
+
+          const monto = Number($("#monto").val());
+          const comentario = String($("#comentario").val() || "").trim();
+          const file = $("#archivo")[0].files?.[0] || null;
+
+          if (!fechasArr.length) throw new Error("Selecciona al menos una fecha.");
+          if (!(monto > 0)) throw new Error("Monto inválido.");
+          if (!comentario) throw new Error("Comentario requerido.");
+
+          const idEdicion = $("#pagoId").val();
+
+          // ====== INSERT ======
+          if (!idEdicion) {
+            if (!file) throw new Error("Selecciona una imagen.");
+
+            const { path, publicUrl } = await subirImagen(file);
+
+            const payload = {
+              fechas: fechasArr,
+              monto: monto,
+              comentario: comentario,
+              ruta_archivo: publicUrl || path
+            };
+
+            const { error: insErr } = await sb.from("pagos").insert([payload]);
+            if (insErr) throw insErr;
+
+            toast("success", "✅ Guardado en Supabase");
+            this.reset();
+            $("#fechas").val("");
+            await cargarPagos();
+            return;
+          }
+
+          // ====== UPDATE ======
+          const id = String(idEdicion);
+          const pagoActual = await obtenerPagoPorId(id);
+
+          let ruta_archivo = pagoActual?.ruta_archivo || null;
+
+          // si sube nueva imagen, reemplazamos ruta_archivo
+          if (file) {
+            const { publicUrl } = await subirImagen(file);
+            ruta_archivo = publicUrl || ruta_archivo;
+
+            // opcional: borrar archivo anterior si se puede
+            if (pagoActual?.ruta_archivo) {
+              await borrarArchivoSiSePuede(pagoActual.ruta_archivo);
+            }
+          }
+
+          const updPayload = {
+            fechas: fechasArr,
+            monto: monto,
+            comentario: comentario,
+            ruta_archivo: ruta_archivo
+          };
+
+          const { error: updErr } = await sb
+            .from("pagos")
+            .update(updPayload)
+            .eq("id", id);
+
+          if (updErr) throw updErr;
+
+          toast("success", "✅ Registro actualizado");
+          salirModoEdicion();
+          await cargarPagos();
+
+        } catch (err) {
+          console.error("Error submit:", err);
+          Swal.fire("Error", err?.message || "Error guardando. Revisa consola.", "error");
+        } finally {
+          setLoading(false);
+        }
+      });
+    });
+  </script>
+</body>
+</html>
